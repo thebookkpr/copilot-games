@@ -1,0 +1,279 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Neon Pong</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --cyan: #66f7ff;
+      --pink: #ff4fd8;
+      --ink: #07091a;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      min-height: 100vh;
+      margin: 0;
+      display: grid;
+      place-items: center;
+      overflow: hidden;
+      background:
+        radial-gradient(circle at 50% 20%, rgba(69, 70, 180, .28), transparent 32rem),
+        linear-gradient(180deg, #090b20 0%, #050617 100%);
+      color: #fff;
+      font-family: Inter, ui-sans-serif, system-ui, sans-serif;
+    }
+
+    .game-shell {
+      width: min(92vw, 980px);
+    }
+
+    .header {
+      display: flex;
+      align-items: end;
+      justify-content: space-between;
+      margin-bottom: 14px;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: clamp(20px, 3vw, 34px);
+      letter-spacing: .22em;
+      text-transform: uppercase;
+      text-shadow: 0 0 22px rgba(102, 247, 255, .55);
+    }
+
+    .status {
+      color: rgba(255,255,255,.58);
+      font: 700 12px/1 ui-monospace, SFMono-Regular, Menlo, monospace;
+      letter-spacing: .16em;
+      text-transform: uppercase;
+    }
+
+    canvas {
+      width: 100%;
+      height: auto;
+      aspect-ratio: 16 / 9;
+      display: block;
+      border: 1px solid rgba(102, 247, 255, .22);
+      border-radius: 10px;
+      background: var(--ink);
+      box-shadow:
+        0 0 0 1px rgba(255,79,216,.08),
+        0 24px 80px rgba(0,0,0,.55),
+        0 0 40px rgba(102,247,255,.08);
+    }
+
+    .hint {
+      margin: 12px 0 0;
+      text-align: center;
+      color: rgba(255,255,255,.48);
+      font: 700 11px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
+      letter-spacing: .12em;
+      text-transform: uppercase;
+    }
+
+    @media (max-width: 600px) {
+      .header { align-items: center; }
+      .status { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <main class="game-shell">
+    <div class="header">
+      <h1>Neon Pong</h1>
+      <div class="status" id="status">Ready</div>
+    </div>
+    <canvas id="game" width="960" height="540" aria-label="Neon Pong game"></canvas>
+    <p class="hint">Move: W / S or Arrow Keys · Start: Space · Pause: P</p>
+  </main>
+
+  <script>
+    const canvas = document.getElementById('game');
+    const ctx = canvas.getContext('2d');
+    const status = document.getElementById('status');
+    const W = canvas.width;
+    const H = canvas.height;
+
+    const keys = new Set();
+    let running = false;
+    let paused = false;
+    let rally = 0;
+    let lastTime = 0;
+
+    const player = { x: 34, y: H / 2 - 54, w: 14, h: 108, score: 0 };
+    const cpu = { x: W - 48, y: H / 2 - 54, w: 14, h: 108, score: 0 };
+    const ball = { x: W / 2, y: H / 2, r: 9, vx: 360, vy: 210 };
+
+    function resetBall(direction = Math.random() > .5 ? 1 : -1) {
+      ball.x = W / 2;
+      ball.y = H / 2;
+      ball.vx = 360 * direction;
+      ball.vy = (Math.random() * 300 - 150);
+      rally = 0;
+    }
+
+    function clamp(value, min, max) {
+      return Math.max(min, Math.min(max, value));
+    }
+
+    function update(dt) {
+      if (!running || paused) return;
+
+      if (keys.has('w') || keys.has('W') || keys.has('ArrowUp')) player.y -= 440 * dt;
+      if (keys.has('s') || keys.has('S') || keys.has('ArrowDown')) player.y += 440 * dt;
+      player.y = clamp(player.y, 18, H - player.h - 18);
+
+      const cpuCenter = cpu.y + cpu.h / 2;
+      const cpuTarget = ball.y;
+      const cpuSpeed = 330 + Math.min(rally * 12, 170);
+      if (cpuCenter < cpuTarget - 18) cpu.y += cpuSpeed * dt;
+      if (cpuCenter > cpuTarget + 18) cpu.y -= cpuSpeed * dt;
+      cpu.y = clamp(cpu.y, 18, H - cpu.h - 18);
+
+      ball.x += ball.vx * dt;
+      ball.y += ball.vy * dt;
+
+      if (ball.y - ball.r <= 12 || ball.y + ball.r >= H - 12) {
+        ball.vy *= -1;
+        ball.y = clamp(ball.y, ball.r + 12, H - ball.r - 12);
+      }
+
+      if (ball.vx < 0 &&
+          ball.x - ball.r <= player.x + player.w &&
+          ball.x + ball.r >= player.x &&
+          ball.y + ball.r >= player.y &&
+          ball.y - ball.r <= player.y + player.h) {
+        hit(player, 1);
+      }
+
+      if (ball.vx > 0 &&
+          ball.x + ball.r >= cpu.x &&
+          ball.x - ball.r <= cpu.x + cpu.w &&
+          ball.y + ball.r >= cpu.y &&
+          ball.y - ball.r <= cpu.y + cpu.h) {
+        hit(cpu, -1);
+      }
+
+      if (ball.x < -ball.r) {
+        cpu.score++;
+        resetBall(1);
+      } else if (ball.x > W + ball.r) {
+        player.score++;
+        resetBall(-1);
+      }
+
+      status.textContent = `${player.score} : ${cpu.score}`;
+    }
+
+    function hit(paddle, direction) {
+      rally++;
+      const impact = (ball.y - (paddle.y + paddle.h / 2)) / (paddle.h / 2);
+      const speed = Math.min(620, 390 + rally * 24);
+      ball.vx = speed * direction;
+      ball.vy = impact * 340;
+    }
+
+    function draw() {
+      ctx.clearRect(0, 0, W, H);
+
+      const gradient = ctx.createLinearGradient(0, 0, W, H);
+      gradient.addColorStop(0, '#09132d');
+      gradient.addColorStop(1, '#090919');
+      ctx.fillStyle = gradient;
+      ctx.fillRect(0, 0, W, H);
+
+      ctx.strokeStyle = 'rgba(122, 143, 255, .12)';
+      ctx.lineWidth = 1;
+      ctx.setLineDash([10, 14]);
+      ctx.beginPath();
+      ctx.moveTo(W / 2, 14);
+      ctx.lineTo(W / 2, H - 14);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.textAlign = 'center';
+      ctx.font = '700 54px ui-monospace, SFMono-Regular, Menlo, monospace';
+      ctx.fillStyle = 'rgba(255,255,255,.12)';
+      ctx.fillText(player.score, W * .25, 82);
+      ctx.fillText(cpu.score, W * .75, 82);
+
+      drawPaddle(player.x, player.y, player.w, player.h, '#66f7ff');
+      drawPaddle(cpu.x, cpu.y, cpu.w, cpu.h, '#ff4fd8');
+
+      ctx.save();
+      ctx.shadowBlur = 24;
+      ctx.shadowColor = '#fff';
+      ctx.fillStyle = '#fff';
+      ctx.beginPath();
+      ctx.arc(ball.x, ball.y, ball.r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
+      if (!running || paused) {
+        ctx.fillStyle = 'rgba(7,9,26,.82)';
+        ctx.fillRect(0, 0, W, H);
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#fff';
+        ctx.font = '700 28px ui-monospace, SFMono-Regular, Menlo, monospace';
+        ctx.fillText(paused ? 'PAUSED' : 'PRESS SPACE', W / 2, H / 2 - 8);
+        ctx.fillStyle = 'rgba(255,255,255,.48)';
+        ctx.font = '700 13px ui-monospace, SFMono-Regular, Menlo, monospace';
+        ctx.fillText(paused ? 'P TO RESUME' : 'FIRST TO NO LIMIT', W / 2, H / 2 + 28);
+      }
+    }
+
+    function drawPaddle(x, y, w, h, color) {
+      ctx.save();
+      ctx.shadowBlur = 22;
+      ctx.shadowColor = color;
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.roundRect(x, y, w, h, 7);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    function loop(time) {
+      const dt = Math.min((time - lastTime) / 1000 || 0, .032);
+      lastTime = time;
+      update(dt);
+      draw();
+      requestAnimationFrame(loop);
+    }
+
+    addEventListener('keydown', (event) => {
+      if (['ArrowUp', 'ArrowDown', ' ', 'w', 'W', 's', 'S', 'p', 'P'].includes(event.key)) {
+        event.preventDefault();
+      }
+      if (event.key === ' ') {
+        running = true;
+        paused = false;
+        status.textContent = 'Live';
+      } else if (event.key === 'p' || event.key === 'P') {
+        if (running) paused = !paused;
+      }
+      keys.add(event.key);
+    });
+
+    addEventListener('keyup', (event) => keys.delete(event.key));
+
+    function moveFromTouch(event) {
+      event.preventDefault();
+      const rect = canvas.getBoundingClientRect();
+      const y = (event.touches[0].clientY - rect.top) / rect.height * H;
+      player.y = clamp(y - player.h / 2, 18, H - player.h - 18);
+    }
+
+    canvas.addEventListener('touchstart', moveFromTouch, { passive: false });
+    canvas.addEventListener('touchmove', moveFromTouch, { passive: false });
+
+    resetBall();
+    requestAnimationFrame(loop);
+  </script>
+</body>
+</html>
