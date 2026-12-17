@@ -76,9 +76,34 @@
       text-transform: uppercase;
     }
 
+    .game-controls {
+      display: flex;
+      justify-content: center;
+      margin-top: 14px;
+    }
+
+    button {
+      min-height: 48px;
+      padding: 0 28px;
+      border: 1px solid rgba(102, 247, 255, .6);
+      border-radius: 999px;
+      background: rgba(102, 247, 255, .12);
+      color: #fff;
+      font: 700 13px/1 ui-monospace, SFMono-Regular, Menlo, monospace;
+      letter-spacing: .12em;
+      text-transform: uppercase;
+      touch-action: manipulation;
+    }
+
+    button:focus-visible {
+      outline: 2px solid var(--cyan);
+      outline-offset: 3px;
+    }
+
     @media (max-width: 600px) {
       .header { align-items: center; }
       .status { display: none; }
+      .hint { font-size: 10px; }
     }
   </style>
 </head>
@@ -88,14 +113,18 @@
       <h1>Neon Pong</h1>
       <div class="status" id="status">Ready</div>
     </div>
-    <canvas id="game" width="960" height="540" aria-label="Neon Pong game"></canvas>
-    <p class="hint">Move: W / S or Arrow Keys · Start: Space · Pause: P</p>
+    <canvas id="game" width="960" height="540" aria-label="Neon Pong game. Tap to start and drag to move your paddle."></canvas>
+    <div class="game-controls">
+      <button id="game-button" type="button">Start Game</button>
+    </div>
+    <p class="hint">Touch: tap to start, drag to move · Keyboard: W/S or arrows · Pause: P</p>
   </main>
 
   <script>
     const canvas = document.getElementById('game');
     const ctx = canvas.getContext('2d');
     const status = document.getElementById('status');
+    const gameButton = document.getElementById('game-button');
     const W = canvas.width;
     const H = canvas.height;
 
@@ -119,6 +148,24 @@
 
     function clamp(value, min, max) {
       return Math.max(min, Math.min(max, value));
+    }
+
+    function startGame() {
+      running = true;
+      paused = false;
+      gameButton.textContent = 'Pause';
+      status.textContent = 'Live';
+    }
+
+    function togglePause() {
+      if (!running) {
+        startGame();
+        return;
+      }
+
+      paused = !paused;
+      gameButton.textContent = paused ? 'Resume' : 'Pause';
+      status.textContent = paused ? 'Paused' : 'Live';
     }
 
     function update(dt) {
@@ -220,10 +267,10 @@
         ctx.textAlign = 'center';
         ctx.fillStyle = '#fff';
         ctx.font = '700 28px ui-monospace, SFMono-Regular, Menlo, monospace';
-        ctx.fillText(paused ? 'PAUSED' : 'PRESS SPACE', W / 2, H / 2 - 8);
+        ctx.fillText(paused ? 'PAUSED' : 'TAP TO PLAY', W / 2, H / 2 - 8);
         ctx.fillStyle = 'rgba(255,255,255,.48)';
         ctx.font = '700 13px ui-monospace, SFMono-Regular, Menlo, monospace';
-        ctx.fillText(paused ? 'P TO RESUME' : 'FIRST TO NO LIMIT', W / 2, H / 2 + 28);
+        ctx.fillText(paused ? 'TAP RESUME' : 'DRAG TO MOVE', W / 2, H / 2 + 28);
       }
     }
 
@@ -251,26 +298,30 @@
         event.preventDefault();
       }
       if (event.key === ' ') {
-        running = true;
-        paused = false;
-        status.textContent = 'Live';
+        startGame();
       } else if (event.key === 'p' || event.key === 'P') {
-        if (running) paused = !paused;
+        if (running) togglePause();
       }
       keys.add(event.key);
     });
 
     addEventListener('keyup', (event) => keys.delete(event.key));
 
-    function moveFromTouch(event) {
-      event.preventDefault();
+    function movePlayerToPointer(event) {
       const rect = canvas.getBoundingClientRect();
-      const y = (event.touches[0].clientY - rect.top) / rect.height * H;
+      const y = (event.clientY - rect.top) / rect.height * H;
       player.y = clamp(y - player.h / 2, 18, H - player.h - 18);
     }
 
-    canvas.addEventListener('touchstart', moveFromTouch, { passive: false });
-    canvas.addEventListener('touchmove', moveFromTouch, { passive: false });
+    canvas.addEventListener('pointerdown', (event) => {
+      startGame();
+      canvas.setPointerCapture(event.pointerId);
+      movePlayerToPointer(event);
+    });
+    canvas.addEventListener('pointermove', (event) => {
+      if (event.buttons > 0) movePlayerToPointer(event);
+    });
+    gameButton.addEventListener('click', togglePause);
 
     resetBall();
     requestAnimationFrame(loop);
